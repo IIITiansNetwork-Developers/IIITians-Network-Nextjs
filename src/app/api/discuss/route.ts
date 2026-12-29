@@ -4,6 +4,7 @@ import Discuss from "@/models/Discuss";
 import DiscussAccount from "@/models/DiscussAccount";
 import jwt from "jsonwebtoken";
 import { uploadToCloudinary } from "@/lib/cloudinary";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 function getDiscussAccountId(req: NextRequest): string | null {
   const auth = req.headers.get("authorization");
@@ -74,12 +75,16 @@ export async function GET(req: NextRequest) {
 // POST /api/discuss — create a post (requires discuss account token)
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const accountId = getDiscussAccountId(req);
     if (!accountId) {
       return NextResponse.json({ message: "Club account login required" }, { status: 401 });
     }
 
+    const { body, photos } = await readDiscussPayload(req);
+    if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    await connectDB();
     const account = await DiscussAccount.findById(accountId);
     if (!account) return NextResponse.json({ message: "Discuss account not found" }, { status: 404 });
 
@@ -89,8 +94,6 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
-
-    const { body, photos } = await readDiscussPayload(req);
 
     const post = await Discuss.create({
       title: body.title,

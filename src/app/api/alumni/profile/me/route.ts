@@ -6,6 +6,7 @@ import type { IAlumniDocument } from "@/models/Alumni";
 import { deleteFromCloudinary, uploadToCloudinary } from "@/lib/cloudinary";
 import { normalizeProfileFields } from "@/lib/dataNormalization";
 import { verifyLegacyProfileToken } from "@/lib/auth";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 function getToken(req: NextRequest) {
   const authorization = req.headers.get("authorization");
@@ -66,13 +67,15 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ message: "Sign in with Google to update your legacy profile." }, { status: 401 });
     }
 
+    const formData = await req.formData();
+    if (!(await verifyTurnstileToken(formData.get("turnstileToken"), getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
     await connectDB();
     const profile = await findOwnedProfile(req);
     if (!profile) {
       return NextResponse.json({ message: "The legacy profile could not be found." }, { status: 404 });
     }
-
-    const formData = await req.formData();
     const getText = (key: string) => {
       const value = formData.get(key);
       return typeof value === "string" ? value.trim() : "";

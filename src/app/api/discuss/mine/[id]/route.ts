@@ -4,6 +4,7 @@ import Discuss from "@/models/Discuss";
 import DiscussAccount from "@/models/DiscussAccount";
 import jwt from "jsonwebtoken";
 import { uploadToCloudinary } from "@/lib/cloudinary";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 function getDiscussAccountId(req: NextRequest): string | null {
   const auth = req.headers.get("authorization");
@@ -51,15 +52,18 @@ async function readDiscussPayload(req: NextRequest) {
 // PATCH /api/discuss/mine/[id] — edit own post
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await connectDB();
     const accountId = getDiscussAccountId(req);
     if (!accountId) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     const { id } = await params;
+    const { body, photos } = await readDiscussPayload(req);
+    if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    await connectDB();
 
     const post = await Discuss.findOne({ _id: id, account: accountId });
     if (!post) return NextResponse.json({ message: "Post not found" }, { status: 404 });
 
-    const { body, photos } = await readDiscussPayload(req);
     const allowed = ["title", "description", "type", "actionLink", "eventDate"];
     allowed.forEach((f) => {
       if (body[f] !== undefined) {
