@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { X, AlertCircle, CheckCircle2 } from "lucide-react";
 import { isBlockedRecruiterEmail } from "@/data/iiitDomains";
 import api from "@/lib/apiClient";
+import Turnstile from "@/components/Turnstile";
 
 interface PostOpportunityModalProps {
   open: boolean;
@@ -22,6 +23,8 @@ export default function PostOpportunityModal({ open, onClose, isDarkMode }: Post
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   // Form fields
   const [title, setTitle] = useState("");
@@ -41,6 +44,8 @@ export default function PostOpportunityModal({ open, onClose, isDarkMode }: Post
     setEmailError("");
     setSubmitError("");
     setSubmitting(false);
+    setTurnstileToken("");
+    setTurnstileResetKey((key) => key + 1);
     setTitle("");
     setCategory("Internships");
     setLocation("");
@@ -70,6 +75,10 @@ export default function PostOpportunityModal({ open, onClose, isDarkMode }: Post
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!turnstileToken) {
+      setSubmitError("Please complete the robot verification.");
+      return;
+    }
     setSubmitting(true);
     setSubmitError("");
     try {
@@ -86,8 +95,10 @@ export default function PostOpportunityModal({ open, onClose, isDarkMode }: Post
         applicationLink,
         recruiterEmail: workEmail,
         recruiterLinkedIn: linkedinUrl,
+        turnstileToken,
       });
       setStep("success");
+      setTurnstileResetKey((key) => key + 1);
     } catch (err: unknown) {
       console.error(err);
       const axiosErr = err as { response?: { data?: { message?: string } }; message?: string };
@@ -327,11 +338,13 @@ export default function PostOpportunityModal({ open, onClose, isDarkMode }: Post
                 </div>
               )}
 
+              <Turnstile onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => setStep("verify")}
-                  disabled={submitting}
+                  disabled={submitting || !turnstileToken}
                   className={`flex-1 rounded-xl border py-2.5 text-xs font-bold transition active:scale-95 disabled:opacity-50 ${
                     isDarkMode
                       ? "border-slate-800 text-slate-300 hover:bg-slate-800"

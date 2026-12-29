@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongoose";
 import DiscussAccount from "@/models/DiscussAccount";
 import bcrypt from "bcryptjs";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 function normalizeInstagramHandle(value = ""): string {
   return value.trim().replace(/^@/, "");
@@ -9,8 +10,11 @@ function normalizeInstagramHandle(value = ""): string {
 
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const body = await req.json();
+    if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    await connectDB();
     const collegeName = typeof body.collegeName === "string" ? body.collegeName.trim() : "";
     const clubName = typeof body.clubName === "string" ? body.clubName.trim() : "";
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";

@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import connectDB from "@/lib/mongoose";
 import DiscussAccount, { type IDiscussAccountDocument } from "@/models/DiscussAccount";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 const googleClient = new OAuth2Client();
 
@@ -51,6 +52,9 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
+    if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
     const credential = typeof body.credential === "string" ? body.credential : "";
     const mode = body.mode;
     if (!credential || (mode !== "login" && mode !== "register")) {

@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import api from "@/lib/apiClient";
+import Turnstile from "@/components/Turnstile";
 
 type CertificateMember = {
   id: string;
@@ -38,6 +39,8 @@ export default function LegacyCertificateClient() {
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const [error, setError] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const issuedDate = useMemo(() => {
     const date = member?.reviewedAt || member?.createdAt || new Date().toISOString();
@@ -112,12 +115,17 @@ export default function LegacyCertificateClient() {
     event.preventDefault();
     setLoading(true);
     setError("");
+    if (!turnstileToken) {
+      setError("Please complete the robot verification.");
+      return;
+    }
 
     try {
-      const res = await api.post<{ token: string }>("/legacy/certificate/login", { email });
+      const res = await api.post<{ token: string }>("/legacy/certificate/login", { email, turnstileToken });
       localStorage.setItem(TOKEN_KEY, res.data.token);
       setToken(res.data.token);
       await loadCertificate(res.data.token);
+      setTurnstileResetKey((key) => key + 1);
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(message || "Could not find a certificate for this email.");
@@ -217,9 +225,10 @@ export default function LegacyCertificateClient() {
                 </div>
               )}
 
+              <Turnstile onToken={setTurnstileToken} resetKey={turnstileResetKey} />
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !turnstileToken}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white shadow-[0_18px_36px_rgba(79,70,229,0.24)] transition hover:-translate-y-0.5 hover:bg-indigo-700 disabled:opacity-60"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
