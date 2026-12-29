@@ -3,6 +3,7 @@ import connectDB from "@/lib/mongoose";
 import Opportunity from "@/models/Opportunity";
 import { isBlockedRecruiterEmail } from "@/data/iiitDomains";
 import { defaultOpportunities } from "@/data/defaultOpportunities";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 async function ensureDefaultOpportunities() {
   await Promise.all(
@@ -79,8 +80,11 @@ export async function GET(req: NextRequest) {
 // POST /api/opportunities — Recruiter submits a pending opportunity
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const body = await req.json();
+    if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    await connectDB();
 
     const {
       title,

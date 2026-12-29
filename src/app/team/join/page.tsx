@@ -17,6 +17,7 @@ import {
 import api from "@/lib/apiClient";
 import Link from "next/link";
 import ImageCropModal from "@/components/ImageCropModal";
+import Turnstile from "@/components/Turnstile";
 
 const initialForm = {
   name: "",
@@ -44,6 +45,8 @@ export default function TeamJoinPage() {
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -72,6 +75,10 @@ export default function TeamJoinPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
+    if (!turnstileToken) {
+      setError("Please complete the robot verification before submitting.");
+      return;
+    }
 
     if (applicantType === "NEW" && !photo) {
       setError("Please upload a profile photo before submitting your application.");
@@ -86,12 +93,14 @@ export default function TeamJoinPage() {
       Object.entries(form).forEach(([key, value]) => formData.append(key, value));
       formData.append("applicantType", applicantType);
       if (photo) formData.append("photo", photo);
+      formData.append("turnstileToken", turnstileToken);
 
       await api.post("/team-requests", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
 
       setSubmitted(true);
+      setTurnstileResetKey((key) => key + 1);
       window.scrollTo(0, 0);
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { message?: string } } };
@@ -265,6 +274,7 @@ export default function TeamJoinPage() {
                 {loading ? "Processing..." : "Send Request"}
                 {!loading && <Send className="h-4 w-4" />}
               </button>
+              <Turnstile onToken={setTurnstileToken} resetKey={turnstileResetKey} />
             </form>
 
             <aside className="order-1 space-y-5 lg:order-2">

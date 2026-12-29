@@ -2,10 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongoose";
 import Alumni from "@/models/Alumni";
 import { signLegacyCertificateToken } from "@/lib/auth";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 export async function POST(req: NextRequest) {
   try {
-    const { email } = (await req.json()) as { email?: string };
+    const body = (await req.json()) as { email?: string; turnstileToken?: string };
+    if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    const { email } = body;
     const normalizedEmail = email?.trim().toLowerCase();
 
     if (!normalizedEmail) {
