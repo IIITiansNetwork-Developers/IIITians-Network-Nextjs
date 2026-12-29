@@ -6,6 +6,7 @@ import { uploadToCloudinary, deleteFromCloudinary } from "@/lib/cloudinary";
 import { handleServerError, handleClientError } from "@/lib/errorHelper";
 import { normalizeProfileFields, normalizeCollegeName, normalizeGeneration } from "@/lib/dataNormalization";
 import { sortLegacyEntries, type LegacySortOrder } from "@/lib/legacySort";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 const escapeRegex = (v = "") => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -156,8 +157,11 @@ export async function GET(req: NextRequest) {
 // POST /api/alumni
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const formData = await req.formData();
+    if (!(await verifyTurnstileToken(formData.get("turnstileToken"), getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    await connectDB();
     const file = formData.get("photo") as File | null;
     const rawBody: Record<string, unknown> = {};
     for (const [key, value] of formData.entries()) {

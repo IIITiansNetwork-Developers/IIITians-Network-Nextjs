@@ -26,6 +26,7 @@ import {
 import api from "@/lib/apiClient";
 import type { IAlumni, ICollege, ITeamMember } from "@/types";
 import ImageCropModal from "@/components/ImageCropModal";
+import Turnstile from "@/components/Turnstile";
 import useThemeMode from "@/hooks/useThemeMode";
 import { notifyPromise } from "@/utils/appNotifications";
 import PageHeader, { pageHeaderButtonClass, pageHeaderControlClass } from "@/components/PageHeader";
@@ -191,6 +192,8 @@ export default function LegacyClient({ initialAlumni }: Props) {
   const [areFiltersOpen, setAreFiltersOpen] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [submitState, setSubmitState] = useState({ loading: false, error: "", success: "" });
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [form, setForm] = useState<LegacyForm>(initialForm);
   const [teamMembers, setTeamMembers] = useState<ITeamMember[]>([]);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -334,6 +337,10 @@ export default function LegacyClient({ initialAlumni }: Props) {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (submitState.loading) return;
+    if (!turnstileToken) {
+      setSubmitState({ loading: false, error: "Please complete the robot verification before submitting.", success: "" });
+      return;
+    }
 
     if (!form.email.trim()) {
       setSubmitState({ loading: false, error: "Email address is required.", success: "" });
@@ -353,6 +360,7 @@ export default function LegacyClient({ initialAlumni }: Props) {
       });
 
       if (photo) formData.append("photo", photo);
+      formData.append("turnstileToken", turnstileToken);
 
       const promise = api.post("/alumni", formData, {
         headers: { "Content-Type": "multipart/form-data" },
@@ -374,6 +382,8 @@ export default function LegacyClient({ initialAlumni }: Props) {
         success: "Your Network Legacy request has been submitted. It will appear after admin approval.",
       });
       setApiUnavailable(false);
+      setTurnstileResetKey((key) => key + 1);
+      setTurnstileResetKey((key) => key + 1);
       fetchEntries();
     } catch (error: unknown) {
       const notDeployed = (error as { response?: { status?: number } })?.response?.status === 404;
@@ -384,7 +394,7 @@ export default function LegacyClient({ initialAlumni }: Props) {
         success: "",
         error: notDeployed
           ? "The Network Legacy API is not live on the backend yet. Redeploy the backend service first."
-          : error.response?.data?.message || "Could not save your details right now.",
+          : (error as { response?: { data?: { message?: string } } }).response?.data?.message || "Could not save your details right now.",
       });
     }
   };
@@ -488,6 +498,9 @@ export default function LegacyClient({ initialAlumni }: Props) {
                 setIsFormOpen={setIsFormOpen}
                 handleSubmit={handleSubmit}
                 submitState={submitState}
+                turnstileToken={turnstileToken}
+                turnstileResetKey={turnstileResetKey}
+                onTurnstileToken={setTurnstileToken}
                 form={form}
                 handleChange={handleChange}
                 iiitOptions={iiitOptions}
@@ -614,6 +627,9 @@ function LegacySubmissionSection({
   setIsFormOpen,
   handleSubmit,
   submitState,
+  turnstileToken,
+  turnstileResetKey,
+  onTurnstileToken,
   form,
   handleChange,
   iiitOptions,
@@ -628,6 +644,9 @@ function LegacySubmissionSection({
   setIsFormOpen: React.Dispatch<React.SetStateAction<boolean>>;
   handleSubmit: (event: React.FormEvent) => void;
   submitState: { loading: boolean };
+  turnstileToken: string;
+  turnstileResetKey: number;
+  onTurnstileToken: (token: string) => void;
   form: LegacyForm;
   handleChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   iiitOptions: string[];
@@ -949,9 +968,10 @@ function LegacySubmissionSection({
             )}
           </div>
 
+          <Turnstile onToken={onTurnstileToken} resetKey={turnstileResetKey} />
           <button
             type="submit"
-            disabled={submitState.loading}
+            disabled={submitState.loading || !turnstileToken}
             className="ui-button ui-button-primary w-full px-4 py-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 sm:text-base"
           >
             {submitState.loading ? "Submitting..." : "Send legacy request"}

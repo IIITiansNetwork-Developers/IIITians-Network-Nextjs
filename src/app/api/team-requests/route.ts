@@ -6,6 +6,7 @@ import TermTenure from "@/models/TermTenure";
 import { uploadToCloudinary } from "@/lib/cloudinary";
 import { isNextResponse, requireAdmin } from "@/lib/requireAdmin";
 import { compareTermsNewestFirst } from "@/lib/termSort";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 export async function GET(req: NextRequest) {
   const payload = requireAdmin(req);
@@ -67,8 +68,11 @@ export async function GET(req: NextRequest) {
 // POST /api/team-requests — public: submit a profile/tenure request for admin review.
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const formData = await req.formData();
+    if (!(await verifyTurnstileToken(formData.get("turnstileToken"), getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    await connectDB();
 
     const name = (formData.get("name") as string)?.trim();
     const email = (formData.get("email") as string)?.trim();

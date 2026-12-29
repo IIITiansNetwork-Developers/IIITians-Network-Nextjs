@@ -3,6 +3,7 @@ import connectDB from "@/lib/mongoose";
 import DiscussQuery from "@/models/DiscussQuery";
 import DiscussAccount from "@/models/DiscussAccount";
 import jwt from "jsonwebtoken";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 function getDiscussAccountId(req: NextRequest): string | null {
   const auth = req.headers.get("authorization");
@@ -35,12 +36,16 @@ export async function GET() {
 // POST /api/discuss-queries - Create a query
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const accountId = getDiscussAccountId(req);
     if (!accountId) {
       return NextResponse.json({ message: "Login required to post a query" }, { status: 401 });
     }
 
+    const body = await req.json();
+    if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    await connectDB();
     const account = await DiscussAccount.findById(accountId);
     if (!account) {
       return NextResponse.json({ message: "Account not found" }, { status: 404 });
@@ -53,7 +58,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
     if (!body.title?.trim() || !body.body?.trim()) {
       return NextResponse.json({ message: "Title and body are required" }, { status: 400 });
     }

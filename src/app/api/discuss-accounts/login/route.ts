@@ -3,6 +3,7 @@ import connectDB from "@/lib/mongoose";
 import DiscussAccount from "@/models/DiscussAccount";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { getClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 
 const escapeRegex = (string: string) => {
@@ -11,8 +12,11 @@ const escapeRegex = (string: string) => {
 
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const body = await req.json();
+    if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
+      return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
+    }
+    await connectDB();
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const clubName = typeof body.clubName === "string" ? body.clubName.trim() : "";
     const contactName = typeof body.contactName === "string" ? body.contactName.trim() : "";

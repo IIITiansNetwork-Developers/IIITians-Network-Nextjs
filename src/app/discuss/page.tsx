@@ -38,6 +38,7 @@ import {
 import ImageCropModal from "@/components/ImageCropModal";
 import api from "@/lib/apiClient";
 import type { IDiscussAccount, IDiscussPost } from "@/types";
+import Turnstile from "@/components/Turnstile";
 
 const POST_TYPES = ["announcement", "event", "campaign", "collaboration", "opportunity"] as const;
 const TOPIC_FILTERS = ["For You", "Career", "Contest", "Club Help", "Collaboration", "Events"] as const;
@@ -526,6 +527,8 @@ function DiscussPageClient() {
   const [search, setSearch] = useState("");
   const [postState, setPostState] = useState({ loading: false, error: "", success: "" });
   const [authState, setAuthState] = useState({ loading: false, error: "", success: "" });
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [googleClientId, setGoogleClientId] = useState("");
   const [googleScriptReady, setGoogleScriptReady] = useState(false);
   const [googleConfigError, setGoogleConfigError] = useState("");
@@ -853,13 +856,15 @@ function DiscussPageClient() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!turnstileToken) return setAuthState({ loading: false, error: "Please complete the robot verification.", success: "" });
     setAuthState({ loading: true, error: "", success: "" });
     try {
-      const r = await api.post("/discuss-accounts/login", loginForm);
+      const r = await api.post("/discuss-accounts/login", { ...loginForm, turnstileToken });
       localStorage.setItem("discussToken", r.data.token);
       await loadAccount();
       setAuthState({ loading: false, error: "", success: "Logged in!" });
       setPanelMode("");
+      setTurnstileResetKey((key) => key + 1);
     } catch (err: unknown) {
       setAuthState({ loading: false, success: "", error: (err as { response?: { data?: { message?: string } } }).response?.data?.message || "Login failed." });
     }
@@ -867,6 +872,7 @@ function DiscussPageClient() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!turnstileToken) return setAuthState({ loading: false, error: "Please complete the robot verification.", success: "" });
     const email = regForm.email.trim().toLowerCase();
     const instagramHandle = regForm.handle.trim().replace(/^@/, "");
     if (
@@ -894,16 +900,21 @@ function DiscussPageClient() {
 
     setAuthState({ loading: true, error: "", success: "" });
     try {
-      await api.post("/discuss-accounts/register", { ...regForm, email, handle: instagramHandle });
+      await api.post("/discuss-accounts/register", { ...regForm, email, handle: instagramHandle, turnstileToken });
       setRegForm(INIT_REG);
       setAuthMode("login");
       setAuthState({ loading: false, error: "", success: "Request created! Await admin approval before logging in." });
+      setTurnstileResetKey((key) => key + 1);
     } catch (err: unknown) {
       setAuthState({ loading: false, success: "", error: (err as { response?: { data?: { message?: string } } }).response?.data?.message || "Registration failed." });
     }
   };
 
   const handleGoogleCredential = useCallback(async (mode: "login" | "register", credential: string) => {
+    if (!turnstileToken) {
+      setAuthState({ loading: false, success: "", error: "Please complete the robot verification." });
+      return;
+    }
     if (
       mode === "register" &&
       (!regForm.clubName.trim() ||
@@ -925,6 +936,7 @@ function DiscussPageClient() {
       const response = await api.post("/discuss-accounts/google", {
         credential,
         mode,
+        turnstileToken,
         ...(mode === "register" ? regForm : {}),
       });
 
@@ -943,6 +955,7 @@ function DiscussPageClient() {
       await loadAccount();
       setAuthState({ loading: false, error: "", success: "Logged in with Google!" });
       setPanelMode("");
+      setTurnstileResetKey((key) => key + 1);
     } catch (error: unknown) {
       setAuthState({
         loading: false,
@@ -952,7 +965,7 @@ function DiscussPageClient() {
           "Google sign-in failed.",
       });
     }
-  }, [loadAccount, regForm]);
+  }, [loadAccount, regForm, turnstileToken]);
 
   useEffect(() => {
     googleCredentialHandlerRef.current = handleGoogleCredential;
@@ -990,12 +1003,14 @@ function DiscussPageClient() {
 
   const handleSubmitPost = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!turnstileToken) return setPostState({ loading: false, error: "Please complete the robot verification.", success: "" });
     const token = localStorage.getItem("discussToken");
     if (!token) return;
     setPostState({ loading: true, error: "", success: "" });
     try {
       const fd = new FormData();
       Object.entries(postForm).forEach(([k, v]) => fd.append(k, v));
+      fd.append("turnstileToken", turnstileToken);
       postPhotos.forEach((f) => fd.append("photos", f));
       const headers = { Authorization: `Bearer ${token}` };
       if (editingId) await api.patch(`/discuss/mine/${editingId}`, fd, { headers });
@@ -1003,6 +1018,7 @@ function DiscussPageClient() {
       closePanel();
       await Promise.all([loadPosts(), loadAccount()]);
       setPostState({ loading: false, error: "", success: editingId ? "Post updated." : "Submitted for review." });
+      setTurnstileResetKey((key) => key + 1);
     } catch (err: unknown) {
       setPostState({ loading: false, success: "", error: (err as { response?: { data?: { message?: string } } }).response?.data?.message || "Failed to save." });
     }
@@ -1013,17 +1029,19 @@ function DiscussPageClient() {
     const token = localStorage.getItem("discussToken");
     if (!token) return;
     if (!queryForm.title.trim() || !queryForm.body.trim()) return;
+    if (!turnstileToken) return setQueryState("Please complete the robot verification.");
     setQueryState("posting");
     try {
       await api.post(
         "/discuss-queries",
-        { title: queryForm.title.trim(), body: queryForm.body.trim(), category: queryForm.category },
+        { title: queryForm.title.trim(), body: queryForm.body.trim(), category: queryForm.category, turnstileToken },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       setQueryForm(INIT_QUERY);
       setShowQueryForm(false);
       setQueryState("success");
       await loadQueries();
+      setTurnstileResetKey((key) => key + 1);
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } }).response?.data?.message || "Failed to post query.";
       setQueryState(msg);
@@ -1298,7 +1316,8 @@ function DiscussPageClient() {
                         <input id="discuss-photo-input" type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) setRawCropFile(f); e.target.value = ""; }} />
                       </div>
                     </div>
-                    <button type="submit" disabled={postState.loading} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+                    <Turnstile onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+                    <button type="submit" disabled={postState.loading || !turnstileToken} className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
                       <Send className="h-4 w-4" /> {postState.loading ? "Saving..." : editingId ? "Save changes" : "Publish"}
                     </button>
                   </form>
@@ -1421,7 +1440,8 @@ function DiscussPageClient() {
                         <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                         <input required type="password" placeholder="Password" value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} className={`${input} pl-10`} />
                       </div>
-                      <button type="submit" disabled={authState.loading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3.5 text-sm font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60">
+                      <Turnstile onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+                      <button type="submit" disabled={authState.loading || !turnstileToken} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3.5 text-sm font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60">
                         {authState.loading ? <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <LogIn className="h-4 w-4" />} Login
                       </button>
                     </form>
@@ -1454,7 +1474,8 @@ function DiscussPageClient() {
                         <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                         <input required type="password" placeholder="Password" value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} className={`${input} pl-10`} />
                       </div>
-                      <button type="submit" disabled={authState.loading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3.5 text-sm font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60">
+                      <Turnstile onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+                      <button type="submit" disabled={authState.loading || !turnstileToken} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3.5 text-sm font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60">
                         {authState.loading ? <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <UserPlus className="h-4 w-4" />} Create club account
                       </button>
                     </form>

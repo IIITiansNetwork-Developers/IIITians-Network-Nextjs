@@ -20,6 +20,7 @@ import {
   UserCircle,
 } from "lucide-react";
 import api from "@/lib/apiClient";
+import Turnstile from "@/components/Turnstile";
 import type { IAlumni } from "@/types";
 
 type GoogleCredentialResponse = { credential?: string };
@@ -196,6 +197,8 @@ export default function LegacyProfilePage() {
   const [configError, setConfigError] = useState("");
   const [authError, setAuthError] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const googleButtonRef = useRef<HTMLDivElement>(null);
   const googleInitializedRef = useRef(false);
@@ -340,6 +343,10 @@ export default function LegacyProfilePage() {
       setProfile(null);
       return;
     }
+    if (!turnstileToken) {
+      setAuthError("Please complete the robot verification before saving changes.");
+      return;
+    }
 
     setSaving(true);
     setSaveMessage("");
@@ -348,6 +355,7 @@ export default function LegacyProfilePage() {
       const formData = new FormData();
       Object.entries(form).forEach(([key, value]) => formData.append(key, value));
       if (photoFile) formData.append("photo", photoFile);
+      formData.append("turnstileToken", turnstileToken);
 
       const response = await api.put<{ message: string; profile: IAlumni }>(
         "/alumni/profile/me",
@@ -360,6 +368,7 @@ export default function LegacyProfilePage() {
       setIsEditing(false);
       updateNavbarPhoto(response.data.profile.photo?.url);
       setSaveMessage(response.data.message);
+      setTurnstileResetKey((key) => key + 1);
     } catch (error: unknown) {
       setAuthError(getErrorMessage(error, "Could not save your profile changes."));
     } finally {
@@ -812,7 +821,8 @@ export default function LegacyProfilePage() {
 
               <div className="flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs leading-5 text-slate-500">Your changes will update the information shown on your public Legacy profile.</p>
-                <button type="submit" disabled={saving} className="ui-button ui-button-primary inline-flex min-h-11 w-full items-center justify-center gap-2 text-sm font-bold sm:w-auto sm:px-6">
+                <Turnstile onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+                <button type="submit" disabled={saving || !turnstileToken} className="ui-button ui-button-primary inline-flex min-h-11 w-full items-center justify-center gap-2 text-sm font-bold sm:w-auto sm:px-6">
                   <Save className="h-4 w-4" />
                   {saving ? "Saving profile..." : "Save changes"}
                 </button>
