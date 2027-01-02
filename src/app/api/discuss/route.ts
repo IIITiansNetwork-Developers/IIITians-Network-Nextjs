@@ -24,7 +24,7 @@ async function readDiscussPayload(req: NextRequest) {
   const contentType = req.headers.get("content-type") || "";
   if (!contentType.includes("multipart/form-data")) {
     const body = await req.json();
-    return { body, photos: [] as { public_id: string; url: string }[] };
+    return { body, files: [] as File[] };
   }
 
   const formData = await req.formData();
@@ -38,15 +38,17 @@ async function readDiscussPayload(req: NextRequest) {
     if (typeof value === "string") body[key] = value;
   }
 
-  const uploaded = await Promise.all(
-    files.slice(0, 6).map(async (file) => {
+  return { body, files: files.slice(0, 6) };
+}
+
+async function uploadDiscussPhotos(files: File[]) {
+  return Promise.all(
+    files.map(async (file) => {
       const buffer = Buffer.from(await file.arrayBuffer());
       const result = await uploadToCloudinary(buffer, { folder: "iiitians/discuss" });
       return { public_id: result.public_id, url: result.secure_url };
     })
   );
-
-  return { body, photos: uploaded };
 }
 
 // GET /api/discuss — approved posts by default, or filter by ?status=
@@ -72,11 +74,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: "Club account login required" }, { status: 401 });
     }
 
-    const { body, photos } = await readDiscussPayload(req);
+    const { body, files } = await readDiscussPayload(req);
     if (!(await verifyTurnstileToken(body.turnstileToken, getClientIp(req)))) {
       return NextResponse.json({ message: "Robot verification failed. Please try again." }, { status: 403 });
     }
     await connectDB();
+    const photos = await uploadDiscussPhotos(files);
     const account = await DiscussAccount.findById(accountId);
     if (!account) return NextResponse.json({ message: "Discuss account not found" }, { status: 404 });
 
