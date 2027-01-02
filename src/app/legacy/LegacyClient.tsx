@@ -383,7 +383,6 @@ export default function LegacyClient({ initialAlumni }: Props) {
       });
       setApiUnavailable(false);
       setTurnstileResetKey((key) => key + 1);
-      setTurnstileResetKey((key) => key + 1);
       fetchEntries();
     } catch (error: unknown) {
       const notDeployed = (error as { response?: { status?: number } })?.response?.status === 404;
